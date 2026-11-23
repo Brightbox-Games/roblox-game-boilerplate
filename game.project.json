@@ -221,6 +221,15 @@
           },
           "$ignoreUnknownInstances": false
         },
+        "Platform": {
+          "$className": "Folder",
+          "InputActions": {
+            "$path": {
+              "optional": "src/common/Platform/InputActions@Client.luau"
+            }
+          },
+          "$ignoreUnknownInstances": false
+        },
         "$ignoreUnknownInstances": true
       },
       "$ignoreUnknownInstances": true

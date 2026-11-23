@@ -80,6 +80,27 @@ local function client(_context: any)
 
 	local playerGui = Players.LocalPlayer:FindFirstChildOfClass("PlayerGui")
 	check("debug UI starts for admins", playerGui ~= nil and playerGui:FindFirstChild("Iris_Root") ~= nil)
+	local playerScripts = Players.LocalPlayer:FindFirstChildOfClass("PlayerScripts")
+	local debugInput = playerScripts and playerScripts:FindFirstChild("DebugInput")
+	local toggle = debugInput and debugInput:FindFirstChild("Toggle")
+	check("F3 is an input action", toggle ~= nil and toggle:IsA("InputAction"))
+	if toggle and toggle:IsA("InputAction") then
+		-- a scriptable binding stands in for the key (rur --actions sends a real F3)
+		local press = Instance.new("InputBinding")
+		press.Type = Enum.InputBindingType.Scriptable
+		press.Parent = toggle
+		press:Fire(true)
+		press:Fire(false)
+		press:Destroy()
+	end
+	check(
+		"F3 opens the debug window",
+		waitUntil(function()
+			local root = playerGui and playerGui:FindFirstChild("Iris_Root")
+			local title = root and root:FindFirstChild("Title", true)
+			return title ~= nil and title:IsA("TextLabel") and title.Text == "Debug"
+		end, 2)
+	)
 	local hud = playerGui and playerGui:FindFirstChild("Hud")
 	check("Hud screen mounts open", hud ~= nil and hud:IsA("ScreenGui") and hud.Enabled)
 	check(

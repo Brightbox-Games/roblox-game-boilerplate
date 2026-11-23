@@ -3,11 +3,11 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
-local UserInputService = game:GetService("UserInputService")
 local Iris = require(ReplicatedStorage.Packages.Iris)
 local Trove = require(ReplicatedStorage.Packages.Trove)
 local PlayerData = require(ReplicatedStorage.Core.Data.PlayerData)
 local isAdmin = require(ReplicatedStorage.Core.Access.IsAdmin)
+local InputActions = require(script.Parent.Parent.Parent.Platform.InputActions)
 
 local DebugController = { Name = "DebugController" }
 
@@ -33,11 +33,14 @@ function DebugController.Start(_self: any)
 	trove:Connect(RunService.RenderStepped, function(dt: number)
 		frameTime = dt
 	end)
-	trove:Connect(UserInputService.InputBegan, function(input: InputObject, processed: boolean)
-		if input.KeyCode == Enum.KeyCode.F3 and not processed then
-			isOpen:set(not isOpen:get())
-		end
-	end)
+	InputActions.Context(trove, "DebugInput", {
+		Toggle = {
+			Keys = { Enum.KeyCode.F3 },
+			Pressed = function()
+				isOpen:set(not isOpen:get())
+			end,
+		},
+	})
 
 	local stopIris = Iris:Connect(function()
 		if isOpen:get() then

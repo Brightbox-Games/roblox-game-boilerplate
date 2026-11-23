@@ -62,7 +62,7 @@ Code is grouped by layer, then by feature. Shared code is in `src/common`; each 
 | Layer | Holds | May require |
 | --- | --- | --- |
 | `Base` | Pure Luau with no Roblox or game knowledge: `Lifecycle`, `RateLimit` | Nothing outside itself |
-| `Platform` | Roblox-aware, game-agnostic modules: `Packet`, server `EditorOnly` | `Base` |
+| `Platform` | Roblox-aware, game-agnostic modules: `Packet`, server `EditorOnly`, client `InputActions` | `Base` |
 | `Core` | Features the others build on: `Data` (`DataService`, `PlayerData` with `Products` and `Leaderboards`, `ScribeLeaderstats`), `Sync` (`SyncService`, `SyncController`), `Access` (`IsAdmin`, `AdminConfig`), `Packets`, `Assets` (generated) | `Base`, `Platform` |
 | `Features` | Game features: `Admin`, `Components` (game-agnostic components such as `Spinner`), `Debug`, `Game` (`GameService`, `AppController`, `GameConfig`), `UI` | `Base`, `Platform`, `Core` |
 | `App` | The composition roots: `Bootstrap`, `Registry` and the component loader (`ComponentService`, `ComponentController`) on each side | Anything |
@@ -398,6 +398,40 @@ The matching packet in `Core/Packets@Shared.luau` would be `GetCash = Packet("Ge
 - Dependencies must point one way. If two systems need each other, give one a `Signal` (`ReplicatedStorage.Packages.Signal`) that the other connects to in `Start`, as `DataService.PlayerLoaded` does.
 - Clean up with Trove (`ReplicatedStorage.Packages.Trove`), not hand-kept connection lists. A system keeps a module-level `local trove = Trove.new()`, uses `trove:Connect(signal, handler)` in `Start`, and calls `trove:Clean()` in `Destroy`; see `DataService` and `DebugController`. Wrap stop functions from packages (Scribe's `Observe`, `Iris:Connect`) in a closure, `trove:Add(function() stop() end)`: the new solver rejects a typed function value passed directly.
 
+### Input
+
+Client input goes through Roblox's Input Action System, built with `InputActions` (`src/common/Platform/InputActions@Client.luau`, required from a controller as `require(script.Parent.Parent.Parent.Platform.InputActions)`). `DebugController`'s F3 is the example.
+
+- **Declaring actions:** in a controller's `Start`, `InputActions.Context(trove, "<Name>", actions, options?)` creates an `InputContext` with one `InputAction` per entry, binds each entry's `Keys`, connects its handlers through the trove and parents the context to `PlayerScripts`; cleaning the trove removes it all. It returns the actions by name and the context as `Context`.
+
+  ```luau
+  local actions = InputActions.Context(trove, "Combat", {
+  	Attack = {
+  		Keys = { Enum.KeyCode.MouseLeftButton, Enum.KeyCode.ButtonR2 },
+  		Pressed = function()
+  			attack()
+  		end,
+  	},
+  	Move = {
+  		Type = Enum.InputActionType.Direction2D,
+  		Keys = { { Up = Enum.KeyCode.W, Down = Enum.KeyCode.S, Left = Enum.KeyCode.A, Right = Enum.KeyCode.D }, Enum.KeyCode.Thumbstick1 },
+  		Changed = function(direction: Vector2)
+  			move(direction)
+  		end,
+  	},
+  })
+  ```
+
+  - `Type` defaults to `Bool` (a button). `Keys` holds one binding each: a `KeyCode` (keyboard, mouse or gamepad) or a composite table of `Up`, `Down`, `Left`, `Right`, `Forward` and `Backward` keys for a directional action. `Pressed` and `Released` are for `Bool` actions; `Changed` gets every new state (a boolean, number, `Vector2` or `Vector3`).
+  - `options` takes `Priority` and `Sink` (consume the bound keys for lower-priority contexts). An action cannot be named `Context`.
+  - Turn a group of actions off with `actions.Context.Enabled = false`, such as gameplay actions while a modal screen is open, and read one with `actions.Attack:GetState()`.
+  - Expose the actions a screen needs on the controller, as `AppController.PlayerCount` exposes state.
+- **Touch:** Roblox draws no on-screen button for an action. A screen binds its own button with `InputActions.Button(action, button)`, which returns a stop function for `Vide.cleanup`; it gets the action from `context.Controllers`.
+- **Device:** `InputActions.ObserveDevice(callback)` calls `callback(Enum.PreferredInput)` (`KeyboardAndMouse`, `Gamepad` or `Touch`) at once and on every change, and returns a stop function. Use it to show touch buttons or the right key prompts.
+- **Typing:** actions do not fire while a TextBox has focus, so handlers need no focus check. Checked in a Studio play-test (an `E` action stayed quiet while a TextBox had focus and fired again after it lost focus) and in ree. Roblox's own chat bar was not tested.
+- **Not in game code:** `UserInputService.InputBegan`/`InputEnded`, `ContextActionService`, input wrapper packages, or `InputContext`/`InputAction`/`InputBinding` made by hand. `UserInputService` is still right for what actions do not cover: `MouseBehavior`, `MouseIconEnabled` and text-box focus. Packages (Iris, TopbarPlus, Conch UI) use `UserInputService` internally for their own widgets, and the admin console keeps `ConchUi.bind_to(Enum.KeyCode.F4)`; leave those alone.
+- **Testing:** ree emulates actions. A harness drives one by parenting an `InputBinding` with `Type = Enum.InputBindingType.Scriptable` to it and calling `:Fire(state)` (`InputAction:Fire` is deprecated); see `tests/Client/InputActions.luau` and the F3 check in `tests/Loopback/Boot.luau`. `lune run rur render ... --actions '[{"t":0.5,"type":"key","key":"F3"}]'` sends a real key press through the bindings.
+
 ### Components
 
 Use a component for behaviour attached to many tagged instances (doors, pickups, hazards, spinners). Use a system for game-wide state. Components use the Component package and CollectionService tags.
@@ -437,7 +471,6 @@ Packages are in `ReplicatedStorage.Packages`. Add new ones to `wally.toml` and r
 | `Trove` | Cleaning up connections, instances and threads owned by a system or component. |
 | `Signal` | Custom events between systems. Also used by Packet for `OnServerEvent`/`OnClientEvent`. Prefer `Fire`; Packet uses `FireDeferred`. |
 | `Component` | Tag-driven behaviour; see Components. |
-| `Input` | Client input: `Input.Keyboard.new()`, `Input.Mouse.new()`, `Input.Gamepad.new()`, `Input.Touch.new()`, and `Input.PreferredInput.observe(callback)` to adapt UI to the current device. Create them in a controller's `Start` and `Destroy` them in `Destroy`. Its inferred types do not work under the new solver (signals type as `unknown`); for a single key binding, `UserInputService.InputBegan` is simpler and fully typed, as `DebugController` does. |
 | `WaitFor` | Waiting for authored instances with a timeout, such as `WaitFor.Child(parent, "Name", 15)`. It returns an untyped Promise: cast it to `any` before chaining (`(WaitFor.Child(parent, "Name", 15) :: any):andThen(...)`), use `:andThen`/`:catch`, and on failure `warn` with the full path and leave that feature disabled rather than hanging. |
 | `TableUtil` | Table helpers (`Copy`, `Sync`, `Reconcile`, `Map`, `Filter`, `Keys`, `Values`, ...). Use it instead of rewriting common helpers. |
 | `Conch`, `ConchUi` | The in-game admin console; see Admin console. |
@@ -447,7 +480,7 @@ Packages are in `ReplicatedStorage.Packages`. Add new ones to `wally.toml` and r
 | `TopbarPlus` | Topbar icons. `UIController` makes them from a screen's `Topbar`; use it directly only for icons that are not screens. Untyped: require it as `:: any`. |
 | `Scribe` | Saved, typed, replicated player data and developer products, configured only in `src/common/Core/Data/PlayerData@Shared`; see Player data. Pinned exactly (`=2.8.0`): read its changelog before upgrading. It bundles its own ProfileStore. |
 
-Promise, Symbol and Signal also arrive as dependencies of Component and WaitFor. Do not add packages that duplicate these, Packet or Scribe (no Comm, Net, TypedRemote, ProfileStore, Replica, ReplicaService, Cmdr, Janitor or Knit) without the user's agreement.
+Promise, Symbol and Signal also arrive as dependencies of Component and WaitFor. Do not add packages that duplicate these, Packet or Scribe (no Comm, Net, TypedRemote, ProfileStore, Replica, ReplicaService, Cmdr, Janitor or Knit), or input wrappers that duplicate the Input Action System (see Input), without the user's agreement.
 
 ### Networking
 
