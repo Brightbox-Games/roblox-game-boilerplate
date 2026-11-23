@@ -445,7 +445,7 @@ Packages are in `ReplicatedStorage.Packages`. Add new ones to `wally.toml` and r
 | `Vide` | Building UI in code; see UI. Pinned exactly (`=0.4.1`, also what Conch UI uses). |
 | `Charm`, `CharmSync`, `VideCharm` | Charm signals for shared and global state, charm-sync for syncing them (only through `Core/Sync`), and `VideCharm.useSignalState` to read a signal in Vide; see State. Pinned exactly (0.x breaks APIs between minors). |
 | `TopbarPlus` | Topbar icons. `UIController` makes them from a screen's `Topbar`; use it directly only for icons that are not screens. Untyped: require it as `:: any`. |
-| `Scribe` | Saved, typed, replicated player data and developer products, configured only in `src/common/Core/Data/PlayerData@Shared`; see Player data. Pinned exactly (`=2.7.0`): read its changelog before upgrading. It bundles its own ProfileStore. |
+| `Scribe` | Saved, typed, replicated player data and developer products, configured only in `src/common/Core/Data/PlayerData@Shared`; see Player data. Pinned exactly (`=2.8.0`): read its changelog before upgrading. It bundles its own ProfileStore. |
 
 Promise, Symbol and Signal also arrive as dependencies of Component and WaitFor. Do not add packages that duplicate these, Packet or Scribe (no Comm, Net, TypedRemote, ProfileStore, Replica, ReplicaService, Cmdr, Janitor or Knit) without the user's agreement.
 
@@ -500,6 +500,7 @@ Scribe owns `MarketplaceService.ProcessReceipt` once any product is declared. No
 - `Products.luau` is inside `PlayerData@Shared`, so clients can read it. Product IDs are public anyway, but never put secrets or server-only logic in a grant.
 - Prompt purchases by name from the client with `PlayerData.Client.PromptPurchase("Name")`; never grant from a client request.
 - Game passes go in a `Passes` table in the Scribe options (`VIP = { Id = passId }`). Check ownership on the server with `PlayerData.Server.OwnsAsync(player, "VIP")`.
+- **Pass free trials** (enabled per pass in Creator Hub): `Owns` and `OwnsAsync` return true during a trial, so use them for access (a VIP door, a perk while it lasts). Grant anything the player keeps (currency, saved items, a perk) only for a purchase: `OwnsAsync(player, "VIP") and not PlayerData.Server.GetTrial(player, "VIP")`, or `owned and not trial` in a handler connected to the `PlayerData.Server.OnOwnershipChanged` signal, which fires `(player, key, owned, trial)` and also fires when a trial ends. Remove temporary benefits there when `owned` turns false. Show a trial label on the client with `PlayerData.Client.GetTrial("VIP")`.
 
 ### Admin console
 
