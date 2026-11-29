@@ -7,6 +7,7 @@ local mounts = require("./Mounts")
 local project = require("./Project")
 
 type Line = { kind: string, message: string }
+type Job = { id: string, place: string, label: string, harness: boolean, args: { string } }
 
 local contexts = { Server = "server", Client = "client", Loopback = "loopback" }
 
@@ -18,6 +19,8 @@ local harnessFlags: { [string]: { string } } = {
 -- what the place's own scripts print once the server and client have booted and talked
 local bootLines = { "Server services ready", "Client controllers ready", "Packet round trip" }
 
+local jobsFile = "build/test/jobs.json"
+
 local function isKnownGap(output: { Line }, index: number): boolean
 	local message = output[index].message
 	local nextLine = output[index + 1]
@@ -25,25 +28,6 @@ local function isKnownGap(output: { Line }, index: number): boolean
 		return nextLine ~= nil and string.find(nextLine.message, "HasRobloxSubscription", 1, true) ~= nil
 	end
 	return string.find(message, "conch-ui.src.components.ui.executor:257", 1, true) ~= nil
-end
-
-local function runRee(place: string, label: string, args: { string }): ({ Line }?, string?)
-	for _, arg in mounts(place) do
-		table.insert(args, arg)
-	end
-	local result = process.exec("ree", args)
-	local reportLine = nil
-	for _, line in string.split(result.stdout, "\n") do
-		if string.sub(line, 1, 1) == "{" then
-			reportLine = line
-		end
-	end
-	local ok, report = pcall(serde.decode, "json" :: "json", reportLine or "")
-	if not ok or type(report) ~= "table" then
-		print(`FAIL {place} {label}: ree printed no report\n{result.stdout}{result.stderr}`)
-		return nil, nil
-	end
-	return report.output or {}, report.status
 end
 
 -- false when a line is a FAIL or an error the emulator does not explain
@@ -61,15 +45,7 @@ local function checkLines(output: { Line }): boolean
 	return passed
 end
 
-local function runHarness(place: string, path: string, context: string): boolean
-	local args = { "run", "--harness", path, "--run-context", context, "--seconds", "30" }
-	for _, flag in harnessFlags[path] or {} do
-		table.insert(args, flag)
-	end
-	local output, status = runRee(place, path, args)
-	if not output then
-		return false
-	end
+local function checkHarness(job: Job, output: { Line }, status: string?): boolean
 	local passed = status == "ok" and checkLines(output)
 	local done = false
 	for _, line in output do
@@ -77,19 +53,13 @@ local function runHarness(place: string, path: string, context: string): boolean
 	end
 	if not done then
 		passed = false
-		print(`  {path} did not reach @done (status {status})`)
+		print(`  {job.label} did not reach @done (status {status})`)
 	end
-	print(`{if passed then "PASS" else "FAIL"} {place} {path}`)
 	return passed
 end
 
 -- The place's own Bootstrap scripts on a server and its client (no harness)
-local function runPlaceScripts(place: string): boolean
-	local label = "place scripts (loopback)"
-	local output, status = runRee(place, label, { "run", "--run-context", "loopback", "--seconds", "5" })
-	if not output then
-		return false
-	end
+local function checkPlaceScripts(output: { Line }, status: string?): boolean
 	local passed = status == "ok" and checkLines(output)
 	for _, expected in bootLines do
 		local seen = false
@@ -101,8 +71,18 @@ local function runPlaceScripts(place: string): boolean
 			print(`  never printed "{expected}"`)
 		end
 	end
-	print(`{if passed then "PASS" else "FAIL"} {place} {label}`)
 	return passed
+end
+
+local function addJob(jobs: { Job }, place: string, label: string, harness: boolean, args: { string })
+	table.insert(args, "--native")
+	for _, arg in mounts(place) do
+		table.insert(args, arg)
+	end
+	table.insert(
+		jobs,
+		{ id = `{place}:{label}`, place = place, label = label, harness = harness, args = args }
+	)
 end
 
 if not fs.isDir("tests") then
@@ -112,24 +92,72 @@ end
 
 project.Sync()
 
-local failures = 0
+local jobs: { Job } = {}
 for _, place in project.Places() do
-	if not runPlaceScripts(place) then
-		failures += 1
-	end
+	addJob(jobs, place, "place scripts (loopback)", false, { "--run-context", "loopback", "--seconds", "5" })
 	for folder, context in contexts do
 		local directory = `tests/{folder}`
 		if fs.isDir(directory) then
 			local names = fs.readDir(directory)
 			table.sort(names)
 			for _, name in names do
-				if
-					string.sub(name, -5) == ".luau" and not runHarness(place, `{directory}/{name}`, context)
-				then
-					failures += 1
+				if string.sub(name, -5) == ".luau" then
+					local path = `{directory}/{name}`
+					local args = { "--harness", path, "--run-context", context, "--seconds", "30" }
+					for _, flag in harnessFlags[path] or {} do
+						table.insert(args, flag)
+					end
+					addJob(jobs, place, path, true, args)
 				end
 			end
 		end
+	end
+end
+
+local spec = {}
+for _, job in jobs do
+	table.insert(spec, { id = job.id, args = job.args })
+end
+fs.writeDir("build/test")
+fs.writeFile(jobsFile, serde.encode("json", { jobs = spec }))
+
+local result = process.exec("ree", { "run", "--batch", jobsFile })
+local reportLine = nil
+for _, line in string.split(result.stdout, "\n") do
+	if string.sub(line, 1, 1) == "{" then
+		reportLine = line
+	end
+end
+local ok, report = pcall(serde.decode, "json" :: "json", reportLine or "")
+if not ok or type(report) ~= "table" or type(report.results) ~= "table" then
+	print(`FAIL ree printed no batch report\n{result.stdout}{result.stderr}`)
+	process.exit(1)
+end
+
+local results: { [string]: any } = {}
+for _, entry in report.results do
+	if type(entry) == "table" and entry.id then
+		results[entry.id] = entry
+	end
+end
+
+local failures = 0
+for _, job in jobs do
+	local entry = results[job.id]
+	local summary = if entry and type(entry.summary) == "table" then entry.summary else nil
+	local passed
+	if not summary then
+		passed = false
+		print(`  ree ran no report: {if entry then entry.error or "no summary" else "missing result"}`)
+	else
+		local output = summary.output or {}
+		passed = if job.harness
+			then checkHarness(job, output, summary.status)
+			else checkPlaceScripts(output, summary.status)
+	end
+	print(`{if passed then "PASS" else "FAIL"} {job.place} {job.label}`)
+	if not passed then
+		failures += 1
 	end
 end
 
