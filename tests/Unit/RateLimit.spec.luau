@@ -9,10 +9,10 @@ local describe, it, expect = JestGlobals.describe, JestGlobals.it, JestGlobals.e
 describe("RateLimit", function()
 	it("allows up to its count, then refuses", function()
 		local limiter = RateLimit.new(2, 10)
-		local player = Instance.new("Player")
-		expect(limiter:Allow(player)).toBe(true)
-		expect(limiter:Allow(player)).toBe(true)
-		expect(limiter:Allow(player)).toBe(false)
+		local key = {}
+		expect(limiter:Allow(key)).toBe(true)
+		expect(limiter:Allow(key)).toBe(true)
+		expect(limiter:Allow(key)).toBe(false)
 	end)
 
 	it("tracks each key separately", function()

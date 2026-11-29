@@ -5,7 +5,8 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
-return function(_context: any)
+return function(context: any)
+	require(ReplicatedStorage.Tests.Support.Harness).Bind(context)
 	local Jest = require(ReplicatedStorage.DevPackages.Jest) :: any
 	local status, result = Jest.runCLI(ReplicatedStorage.Tests, {
 		ci = true,

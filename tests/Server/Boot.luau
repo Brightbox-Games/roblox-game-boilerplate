@@ -1,7 +1,6 @@
 --!strict
 
 local DataStoreService = game:GetService("DataStoreService")
-local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
 
@@ -17,7 +16,7 @@ local function waitUntil(condition: () -> boolean, timeout: number): boolean
 	return condition()
 end
 
-return function(_context: any)
+return function(context: any)
 	require(ServerScriptService.Platform.EditorOnly).Strip()
 	local Lifecycle = require(ReplicatedStorage.Base.Lifecycle)
 	local PlayerData = require(ReplicatedStorage.Core.Data.PlayerData)
@@ -44,10 +43,7 @@ return function(_context: any)
 		releasedCash = data.Cash.Get()
 	end)
 
-	local player = Instance.new("Player")
-	player.Name = "Tester"
-	player.UserId = 4242
-	player.Parent = Players
+	local player = context.Join({ identity = { name = "Tester", userId = 4242 } })
 
 	check(
 		"PlayerLoaded fires",
@@ -87,7 +83,7 @@ return function(_context: any)
 		DataStoreService:GetOrderedDataStore("LB_TopWins"):GetAsync("4242") == nil
 	)
 
-	player.Parent = nil
+	context.Leave(player)
 	check("PlayerReleasing fires with final data", waitUntil(function()
 		return releasedCash ~= nil
 	end, 5) and releasedCash == 25)

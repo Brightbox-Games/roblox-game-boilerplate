@@ -21,23 +21,14 @@ local bootLines = { "Server services ready", "Client controllers ready", "Packet
 
 local jobsFile = "build/test/jobs.json"
 
-local function isKnownGap(output: { Line }, index: number): boolean
-	local message = output[index].message
-	local nextLine = output[index + 1]
-	if message == "Scribe SUBSYSTEM_HOOK_ERROR" then
-		return nextLine ~= nil and string.find(nextLine.message, "HasRobloxSubscription", 1, true) ~= nil
-	end
-	return string.find(message, "conch-ui.src.components.ui.executor:257", 1, true) ~= nil
-end
-
--- false when a line is a FAIL or an error the emulator does not explain
+-- false when a line is a FAIL or an error
 local function checkLines(output: { Line }): boolean
 	local passed = true
-	for index, line in output do
+	for _, line in output do
 		if string.sub(line.message, 1, 5) == "FAIL " then
 			passed = false
 			print(`  {line.message}`)
-		elseif line.kind == "error" and not isKnownGap(output, index) then
+		elseif line.kind == "error" then
 			passed = false
 			print(`  error: {line.message}`)
 		end
