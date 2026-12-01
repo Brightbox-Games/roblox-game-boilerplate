@@ -124,15 +124,75 @@ function InputActions.Button(action: InputAction, button: GuiButton): () -> ()
 	end
 end
 
+local gamepadInputs: { [Enum.UserInputType]: boolean } = {
+	[Enum.UserInputType.Gamepad1] = true,
+	[Enum.UserInputType.Gamepad2] = true,
+	[Enum.UserInputType.Gamepad3] = true,
+	[Enum.UserInputType.Gamepad4] = true,
+	[Enum.UserInputType.Gamepad5] = true,
+	[Enum.UserInputType.Gamepad6] = true,
+	[Enum.UserInputType.Gamepad7] = true,
+	[Enum.UserInputType.Gamepad8] = true,
+}
+
+local pointerOrKeyboardInputs: { [Enum.UserInputType]: boolean } = {
+	[Enum.UserInputType.Keyboard] = true,
+	[Enum.UserInputType.MouseButton1] = true,
+	[Enum.UserInputType.MouseButton2] = true,
+	[Enum.UserInputType.MouseButton3] = true,
+	[Enum.UserInputType.MouseWheel] = true,
+}
+
+local function preferredForInputType(inputType: Enum.UserInputType): Enum.PreferredInput?
+	if gamepadInputs[inputType] then
+		return Enum.PreferredInput.Gamepad
+	end
+	if inputType == Enum.UserInputType.Touch then
+		return Enum.PreferredInput.Touch
+	end
+	if pointerOrKeyboardInputs[inputType] then
+		return Enum.PreferredInput.KeyboardAndMouse
+	end
+	return nil
+end
+
 -- Calls `callback` with the player's preferred device now and whenever it changes. Returns a
 -- function that stops observing.
 function InputActions.ObserveDevice(callback: (device: Enum.PreferredInput) -> ()): () -> ()
-	local connection = UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(function()
-		callback(UserInputService.PreferredInput)
+	local initial = UserInputService.PreferredInput
+	local okLast, lastType = pcall(function()
+		return UserInputService:GetLastInputType()
 	end)
-	callback(UserInputService.PreferredInput)
+	if okLast and gamepadInputs[lastType] then
+		initial = Enum.PreferredInput.Gamepad
+	end
+	local current: Enum.PreferredInput = initial
+	local function report(nextDevice: Enum.PreferredInput)
+		if nextDevice == current then
+			return
+		end
+		current = nextDevice
+		callback(nextDevice)
+	end
+	local preferredConnection = UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(function()
+		report(UserInputService.PreferredInput)
+	end)
+	local lastInputConnection = UserInputService.LastInputTypeChanged:Connect(function(inputType)
+		local mapped = preferredForInputType(inputType)
+		if mapped ~= nil then
+			report(mapped)
+		end
+	end)
+	local beganConnection = UserInputService.InputBegan:Connect(function(input)
+		if gamepadInputs[input.UserInputType] then
+			report(Enum.PreferredInput.Gamepad)
+		end
+	end)
+	callback(current)
 	return function()
-		connection:Disconnect()
+		preferredConnection:Disconnect()
+		lastInputConnection:Disconnect()
+		beganConnection:Disconnect()
 	end
 end
 
