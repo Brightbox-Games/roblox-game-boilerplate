@@ -24,7 +24,7 @@ for _, arg in args do
 		scriptInput = true
 	end
 end
-if scriptInput and (args[1] == "render" or args[1] == "video" or args[1] == "cost") then
+if scriptInput and (args[1] == "render" or args[1] == "video") then
 	local place = project.Selected()
 	project.Sync(place)
 	for _, arg in mounts(place) do

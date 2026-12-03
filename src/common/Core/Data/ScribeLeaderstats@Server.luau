@@ -1,5 +1,5 @@
 --!strict
--- Scribe's official leaderstats add-on: addons/leaderstats/ScribeLeaderstats.luau at Scribe v2.8.0
+-- Scribe's official leaderstats add-on: addons/leaderstats/ScribeLeaderstats.luau at Scribe v2.9.0
 -- (MIT, (c) 2026 ericplane). Copy it again when upgrading Scribe.
 -- An opt-in, one-way bridge from Scribe accessors to Roblox's player list.
 -- Every selected value becomes public, regardless of its template visibility.
